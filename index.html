@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Markdown Mindmap</title>
+<style>
+:root{
+  --canvas:#fafaf8;--panel:#ffffff;--border:#e4e4df;--text:#1f2328;--muted:#6b6f76;
+  --hover:#f0f0ec;--active:#e7eefc;--accent:#2f6fde;--root-bg:#23272e;--root-fg:#ffffff;
+  --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 14px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme:dark){
+  :root{--canvas:#17181b;--panel:#1f2024;--border:#30323a;--text:#e5e6e8;--muted:#8d919a;
+    --hover:#282a30;--active:#22304d;--accent:#7aa2ff;--root-bg:#e8e9eb;--root-fg:#17181b;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.3);}
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;color:var(--text);background:var(--canvas);
+  font:13px/1.4 system-ui,-apple-system,"Segoe UI","Microsoft JhengHei","PingFang TC","Noto Sans CJK TC",sans-serif}
+#app{display:grid;grid-template-columns:270px 1fr;height:100vh}
+#app.noside{grid-template-columns:0 1fr}
+#app.noside aside{visibility:hidden}
+aside{background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.side-head{padding:14px 12px 10px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.brand{font-weight:650;font-size:14px}
+.row{display:flex;gap:6px}
+button,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--border);border-radius:7px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+button:hover{background:var(--hover)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;flex:1}
+button.primary:hover{filter:brightness(1.08);background:var(--accent)}
+button.ghost{border-style:dashed;text-align:left;overflow:hidden;text-overflow:ellipsis}
+input[type=search]{font:inherit;color:inherit;background:var(--canvas);border:1px solid var(--border);border-radius:7px;padding:6px 9px;outline:none;width:100%}
+input[type=search]:focus{border-color:var(--accent)}
+#tree{flex:1;overflow:auto;padding:6px 6px 12px}
+.item{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;user-select:none}
+.item:hover{background:var(--hover)}
+.item.active{background:var(--active);color:var(--accent);font-weight:600}
+.item .ic{flex:none;width:14px;text-align:center;color:var(--muted);font-size:11px}
+.item .nm{overflow:hidden;text-overflow:ellipsis}
+.item .sub{color:var(--muted);font-size:11px;margin-left:auto;padding-left:8px;overflow:hidden;text-overflow:ellipsis}
+.empty{color:var(--muted);padding:18px 10px;line-height:1.6}
+.side-foot{border-top:1px solid var(--border);padding:8px 12px;color:var(--muted);font-size:11.5px;min-height:32px}
+main{position:relative;overflow:hidden;min-width:0}
+#svg{width:100%;height:100%;display:block;cursor:grab;touch-action:none;user-select:none}
+#svg.grabbing{cursor:grabbing}
+.toolbar{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;pointer-events:none;z-index:2}
+.toolbar>*{pointer-events:auto}
+.spacer{flex:1;pointer-events:none}
+.group{display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:3px;box-shadow:var(--shadow)}
+.group button,.group select{border:none;background:transparent;padding:4px 9px;border-radius:6px}
+.group button:hover,.group select:hover{background:var(--hover)}
+.group button.on{background:var(--active);color:var(--accent)}
+.lbl{color:var(--muted);font-size:12px;padding:0 4px 0 8px}
+#title{font-weight:600;padding:4px 10px 4px 4px;max-width:38vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#status{position:absolute;left:12px;bottom:10px;color:var(--muted);font-size:12px;background:var(--panel);border:1px solid var(--border);border-radius:7px;padding:3px 9px;box-shadow:var(--shadow)}
+#status .live{color:#2f9e44}
+#toast{position:absolute;bottom:14px;left:50%;transform:translate(-50%,16px);opacity:0;transition:.2s;background:var(--root-bg);color:var(--root-fg);padding:7px 14px;border-radius:8px;font-size:12.5px;pointer-events:none;z-index:5}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#drop{position:fixed;inset:0;display:none;place-items:center;background:rgba(47,111,222,.12);border:3px dashed var(--accent);font-size:18px;font-weight:600;color:var(--accent);z-index:10;pointer-events:none}
+#drop.show{display:grid}
+.node{cursor:pointer}
+.node .tog{opacity:0;transition:opacity .15s}
+.node:hover .tog,.node .tog.on{opacity:1}
+.lnk{cursor:alias}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <div class="side-head">
+      <div class="brand">🧠 Markdown Mindmap</div>
+      <div class="row">
+        <button id="btnDir" class="primary">📁 Open folder</button>
+        <button id="btnFile" title="Open a single .md file">📄</button>
+        <button id="btnRescan" title="Rescan folder" hidden>⟳</button>
+      </div>
+      <button id="btnReopen" class="ghost" hidden></button>
+      <input id="search" type="search" placeholder="Filter files…">
+    </div>
+    <div id="tree"><div class="empty">Open a folder to browse its Markdown files.<br>Or drop a .md file / folder anywhere.</div></div>
+    <div class="side-foot" id="foot"></div>
+  </aside>
+  <main>
+    <div class="toolbar">
+      <div class="group">
+        <button id="btnSide" title="Toggle sidebar (B)">☰</button>
+        <div id="title">Welcome</div>
+      </div>
+      <div class="spacer"></div>
+      <div class="group">
+        <button id="btnZoomOut" title="Zoom out (−)">−</button>
+        <button id="btnFit" title="Fit to screen (F)">Fit</button>
+        <button id="btnZoomIn" title="Zoom in (+)">+</button>
+      </div>
+      <div class="group">
+        <span class="lbl">Level</span>
+        <button data-level="1" title="Fold to level 1 (1)">1</button>
+        <button data-level="2" title="Fold to level 2 (2)">2</button>
+        <button data-level="3" title="Fold to level 3 (3)">3</button>
+        <button data-level="0" title="Expand all (0)">All</button>
+      </div>
+      <div class="group">
+        <select id="selLayout" title="Layout">
+          <option value="both">⇆ Both sides</option>
+          <option value="right">→ Right</option>
+          <option value="left">← Left</option>
+        </select>
+        <button id="btnPara" title="Include paragraphs, quotes as nodes">¶</button>
+      </div>
+      <div class="group">
+        <button id="btnSvg" title="Export SVG">SVG</button>
+        <button id="btnPng" title="Export PNG">PNG</button>
+      </div>
+    </div>
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="viewport"></g></svg>
+    <div id="status"></div>
+    <div id="toast"></div>
+  </main>
+</div>
+<div id="drop">Drop a Markdown file or folder</div>
+<input type="file" id="inDir" webkitdirectory multiple hidden>
+<input type="file" id="inFile" accept=".md,.markdown,.mdown,.mkd,text/markdown,text/plain" hidden>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const NS = 'http://www.w3.org/2000/svg';
+const svg = $('#svg'), vp = $('#viewport');
+const PALETTE = ['#e8590c','#2f9e44','#1971c2','#9c36b5','#e67700','#0c8599','#c2255c','#5c940d','#6741d9','#d6336c'];
+const MD_RE = /\.(md|markdown|mdown|mkd|mkdn)$/i;
+const FONT = 'system-ui,-apple-system,"Segoe UI","Microsoft JhengHei","PingFang TC","Noto Sans CJK TC",sans-serif';
+
+const S = {
+  files: [], rootName: '', cur: null, doc: null, src: '', title: '',
+  collapsed: new Map(), view: {x:0, y:0, k:1},
+  layout: localStorage.getItem('mm.layout') || 'both',
+  paras: localStorage.getItem('mm.paras') === '1',
+  lastMod: 0, dirHandle: null, closedDirs: new Set(), nodeCount: 0
+};
+
+const WELCOME = [
+'# Markdown Mindmap',
+'## Open files',
+'- 📁 **Open folder** to browse every .md file in it',
+'  - Sub-folders are scanned too',
+'  - The last folder is remembered (click *Reopen*)',
+'- 📄 Open a single file',
+'- Or drag & drop a file / folder onto the window',
+'## How Markdown maps',
+'- Headings become branches',
+'  - # → ## → ### …',
+'- Lists nest under their heading',
+'  - Indentation = depth',
+'  - [x] Task lists work',
+'  - [ ] Unfinished task',
+'- A single top-level # heading becomes the centre',
+'- Turn on ¶ to include paragraphs',
+'## Navigate',
+'- Drag to pan, scroll to zoom',
+'- Click a node to fold / unfold',
+'  - Shift+click unfolds the whole branch',
+'- Level 1 · 2 · 3 · All folds to a depth',
+'- Double-click empty space to fit',
+'- Keyboard',
+'  - F fit · B sidebar',
+'  - 1–3 levels · 0 expand all',
+'  - + / − zoom',
+'## Live',
+'- Files opened from a folder auto-refresh when you save them',
+'- Links to other .md files open in the map',
+'  - Click ↗ or Ctrl+click the node',
+'## Export',
+'- SVG',
+'- PNG (2×)'
+].join('\n');
+
+/* ---------------- Markdown → tree ---------------- */
+function inline(s){
+  let link = null;
+  s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, (m,a) => a ? '🖼 ' + a : '🖼');
+  s = s.replace(/\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)/g, (m,t,u) => { if(!link) link = u; return t; });
+  s = s.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (m,t,a) => { if(!link) link = t.trim() + (MD_RE.test(t.trim()) ? '' : '.md'); return a || t; });
+  s = s.replace(/<(https?:\/\/[^>\s]+)>/g, (m,u) => { if(!link) link = u; return u; });
+  s = s.replace(/`([^`]+)`/g, '$1')
+       .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2')
+       .replace(/\*(?=\S)(.+?)(?<=\S)\*/g, '$1')
+       .replace(/(^|[^\w])_(?=\S)(.+?)(?<=\S)_(?!\w)/g, '$1$2')
+       .replace(/~~(.+?)~~/g, '$1')
+       .replace(/==(.+?)==/g, '$1')
+       .replace(/<[^>]+>/g, '')
+       .replace(/\\([\\`*_{}\[\]()#+\-.!|>~])/g, '$1')
+       .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+       .replace(/\s+/g, ' ').trim();
+  return {text: s, link};
+}
+const indentOf = s => s.replace(/\t/g, '    ').length;
+const HR = /^ {0,3}([-*_])( *\1){2,}\s*$/;
+
+function parseMarkdown(src, title){
+  const lines = src.replace(/\r\n?/g, '\n').split('\n');
+  let i = 0;
+  if(/^---\s*$/.test(lines[0] || '')){
+    for(let j = 1; j < lines.length; j++) if(/^(---|\.\.\.)\s*$/.test(lines[j])){ i = j + 1; break; }
+  }
+  const root = {text: title, kind: 'root', children: []};
+  const hs = [{lv: 0, node: root}];
+  let ls = [], fence = null, para = null, prevBlank = true;
+  const top = () => hs[hs.length - 1].node;
+  const add = (parent, raw, kind) => {
+    const r = inline(raw);
+    const n = {text: r.text || '·', link: r.link, kind, children: []};
+    parent.children.push(n); return n;
+  };
+  const appendTo = (n, raw) => {
+    const r = inline(raw);
+    if(r.text) n.text = (n.text === '·' ? '' : n.text + ' ') + r.text;
+    if(!n.link) n.link = r.link;
+  };
+
+  for(; i < lines.length; i++){
+    const line = lines[i];
+    const fm = line.match(/^\s*(`{3,}|~{3,})/);
+    if(fence){
+      if(fm && fm[1][0] === fence[0] && fm[1].length >= fence.length && !line.trim().replace(/[`~]/g, '')) fence = null;
+      continue;
+    }
+    if(fm){ fence = fm[1]; para = null; prevBlank = false; continue; }
+    if(!line.trim()){ prevBlank = true; para = null; continue; }
+    let m;
+    // ATX heading
+    if((m = line.match(/^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/))){
+      const lv = m[1].length;
+      while(hs.length > 1 && hs[hs.length - 1].lv >= lv) hs.pop();
+      const n = add(top(), m[2] || '', 'h'); n.hl = lv;
+      hs.push({lv, node: n}); ls = []; para = null; prevBlank = false; continue;
+    }
+    if(HR.test(line)){ para = null; ls = []; prevBlank = true; continue; }
+    // list item
+    if((m = line.match(/^([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]+(.*))?$/))){
+      const ind = indentOf(m[1]);
+      while(ls.length && ls[ls.length - 1].ind >= ind) ls.pop();
+      const parent = ls.length ? ls[ls.length - 1].node : top();
+      const t = (m[2] || '').replace(/^\[([ xX])\][ \t]+/, (_, c) => c === ' ' ? '☐ ' : '☑ ');
+      const n = add(parent, t, 'li');
+      ls.push({ind, node: n}); para = null; prevBlank = false; continue;
+    }
+    // other text
+    const ind = indentOf(line.match(/^[ \t]*/)[0]);
+    const skip = /^\s*\|/.test(line) || /^\s*<[^>]*>?\s*$/.test(line) || /^\s*<!--/.test(line) || /^\s*\[[^\]]+\]:\s/.test(line);
+    if(para && !prevBlank && !skip){ appendTo(para, line.replace(/^\s*(>\s?)+/, '')); continue; }
+    if(ls.length){
+      const last = ls[ls.length - 1];
+      if(!prevBlank && !skip){ appendTo(last.node, line); continue; }   // lazy continuation
+      if(ind > last.ind){                                               // paragraph inside item
+        if(S.paras && !skip) para = add(last.node, line.replace(/^\s*(>\s?)+/, ''), 'p');
+        prevBlank = false; continue;
+      }
+      ls = [];
+    }
+    if(S.paras && !skip) para = add(top(), line.replace(/^\s*(>\s?)+/, ''), 'p');
+    prevBlank = false;
+  }
+
+  // A single top-level H1 becomes the centre
+  const h1 = root.children.filter(c => c.kind === 'h' && c.hl === 1);
+  if(h1.length === 1 && root.children.every(c => c === h1[0] || c.kind === 'p')){
+    const r = h1[0];
+    r.kind = 'root';
+    r.children = root.children.filter(c => c !== r).concat(r.children);
+    return r;
+  }
+  return root;
+}
+
+/* ---------------- measuring ---------------- */
+const mctx = document.createElement('canvas').getContext('2d');
+const CJK = 'ᄀ-ᇿ⺀-鿿가-힯豈-﫿＀-￯';
+const TOK = new RegExp('[' + CJK + ']|[^\\s' + CJK + ']+|\\s+', 'g');
+const tw = s => mctx.measureText(s).width;
+
+function wrap(text, maxW){
+  const toks = text.match(TOK) || [''];
+  const lines = []; let cur = '';
+  const pushChars = t => { for(const ch of t){ if(cur && tw(cur + ch) > maxW){ lines.push(cur.trimEnd()); cur = ch; } else cur += ch; } };
+  for(const t of toks){
+    if(/^\s+$/.test(t)){ if(cur) cur += ' '; continue; }
+    if(tw(cur + t) <= maxW){ cur += t; continue; }
+    if(cur.trim()){ lines.push(cur.trimEnd()); cur = ''; }
+    if(tw(t) > maxW) pushChars(t); else cur = t;
+  }
+  if(cur.trim()) lines.push(cur.trimEnd());
+  return lines.length ? lines : [''];
+}
+
+function styleFor(n){
+  if(n.depth === 0) return {size:20, weight:700, lh:26, px:20, py:12, maxW:340};
+  if(n.depth === 1) return {size:15, weight:600, lh:21, px:12, py:7, maxW:300};
+  return {size:13, weight: n.kind === 'h' ? 600 : 400, lh:18, px:4, py:4, maxW:280};
+}
+
+function measure(n){
+  const s = styleFor(n);
+  mctx.font = (n.kind === 'p' ? 'italic ' : '') + s.weight + ' ' + s.size + 'px ' + FONT;
+  const suffix = n.link ? ' ↗' : '';
+  n.lines = wrap(n.text, s.maxW - (suffix ? tw(suffix) : 0));
+  let w = 0;
+  n.lines.forEach((l, i) => { w = Math.max(w, tw(l + (i === n.lines.length - 1 ? suffix : ''))); });
+  n.st = s;
+  n.w = Math.max(Math.ceil(w) + s.px * 2, n.depth === 0 ? 90 : 24);
+  n.h = n.lines.length * s.lh + s.py * 2;
+}
+
+function prepare(n, depth, color, key, idx, coll){
+  n.depth = depth; n.key = key;
+  n.color = depth === 0 ? null : depth === 1 ? PALETTE[idx % PALETTE.length] : color;
+  n.collapsed = depth > 0 && n.children.length > 0 && coll.has(key);
+  measure(n);
+  const seen = {};
+  n.children.forEach((c, i) => {
+    const t = c.text.slice(0, 60);
+    seen[t] = (seen[t] || 0) + 1;
+    prepare(c, depth + 1, n.color, key + '\u0001' + t + '#' + seen[t], i, coll);
+  });
+}
+
+/* ---------------- layout ---------------- */
+const vgap = d => d <= 1 ? 16 : 6;          // gap between siblings at depth d
+const hgap = n => n.depth === 0 ? 52 : 36;  // gap parent → children
+const vis = n => n.collapsed ? [] : n.children;
+
+function subH(n){
+  const k = vis(n);
+  if(!k.length) return n.sh = n.h;
+  const g = vgap(n.depth + 1);
+  const s = k.reduce((a, c, i) => a + subH(c) + (i ? g : 0), 0);
+  return n.sh = Math.max(n.h, s);
+}
+function place(n, x, top, dir){
+  n.dir = dir;
+  n.x = dir > 0 ? x : x - n.w;
+  n.y = top + (n.sh - n.h) / 2;
+  const k = vis(n); if(!k.length) return;
+  const g = vgap(n.depth + 1);
+  const total = k.reduce((a, c, i) => a + c.sh + (i ? g : 0), 0);
+  let y = top + (n.sh - total) / 2;
+  const cx = dir > 0 ? n.x + n.w + hgap(n) : n.x - hgap(n);
+  for(const c of k){ place(c, cx, y, dir); y += c.sh + g; }
+}
+function layout(root){
+  const kids = vis(root);
+  kids.forEach(subH);
+  root.dir = 1; root.x = -root.w / 2; root.y = -root.h / 2;
+  let right = kids, left = [];
+  if(S.layout === 'left'){ right = []; left = kids; }
+  else if(S.layout === 'both' && kids.length > 1){
+    const total = kids.reduce((a, c) => a + c.sh, 0);
+    let best = 1, bestD = Infinity, acc = 0;
+    for(let k = 1; k < kids.length; k++){
+      acc += kids[k - 1].sh;
+      const d = Math.abs(2 * acc - total);
+      if(d < bestD){ bestD = d; best = k; }
+    }
+    right = kids.slice(0, best); left = kids.slice(best);
+  }
+  const group = (arr, x, dir) => {
+    const g = vgap(1);
+    const H = arr.reduce((a, c, i) => a + c.sh + (i ? g : 0), 0);
+    let y = -H / 2;
+    for(const c of arr){ place(c, x, y, dir); y += c.sh + g; }
+  };
+  group(right, root.x + root.w + hgap(root), 1);
+  group(left, root.x - hgap(root), -1);
+}
+
+/* ---------------- render ---------------- */
+function el(tag, attrs, text){
+  const e = document.createElementNS(NS, tag);
+  if(attrs) for(const k in attrs) if(attrs[k] != null) e.setAttribute(k, attrs[k]);
+  if(text != null) e.textContent = text;
+  return e;
+}
+function theme(){
+  const cs = getComputedStyle(document.documentElement);
+  const v = k => cs.getPropertyValue(k).trim();
+  return {canvas: v('--canvas'), panel: v('--panel'), text: v('--text'), muted: v('--muted'),
+          accent: v('--accent'), rootBg: v('--root-bg'), rootFg: v('--root-fg')};
+}
+function outPt(n, dir){
+  if(n.depth <= 1) return {x: dir > 0 ? n.x + n.w : n.x, y: n.y + n.h / 2};
+  return {x: dir > 0 ? n.x + n.w : n.x, y: n.y + n.h};
+}
+function inPt(c){
+  if(c.depth === 1) return {x: c.dir > 0 ? c.x : c.x + c.w, y: c.y + c.h / 2};
+  return {x: c.dir > 0 ? c.x : c.x + c.w, y: c.y + c.h};
+}
+function eachVisible(n, f){ f(n); for(const c of vis(n)) eachVisible(c, f); }
+function eachAll(n, f){ f(n); for(const c of n.children) eachAll(c, f); }
+const countDesc = n => n.children.reduce((a, c) => a + 1 + countDesc(c), 0);
+const coll = () => {
+  const k = S.cur ? S.cur.path : '__welcome__';
+  if(!S.collapsed.has(k)) S.collapsed.set(k, new Set());
+  return S.collapsed.get(k);
+};
+
+function render(){
+  vp.textContent = '';
+  if(!S.doc) return;
+  const T = theme();
+  prepare(S.doc, 0, null, 'r', 0, coll());
+  layout(S.doc);
+  vp.setAttribute('font-family', FONT);
+  const gE = el('g'), gN = el('g');
+  vp.append(gE, gN);
+  let count = 0;
+  eachVisible(S.doc, n => {
+    count++;
+    for(const c of vis(n)){
+      const p = outPt(n, c.dir), q = inPt(c), mx = (p.x + q.x) / 2;
+      gE.append(el('path', {
+        d: `M${p.x},${p.y} C${mx},${p.y} ${mx},${q.y} ${q.x},${q.y}`,
+        fill: 'none', stroke: c.color, 'stroke-opacity': .85,
+        'stroke-width': c.depth === 1 ? 2.6 : c.depth === 2 ? 1.8 : 1.3, 'stroke-linecap': 'round'
+      }));
+    }
+    gN.append(nodeEl(n, T));
+  });
+  S.nodeCount = count;
+  applyView();
+}
+
+function nodeEl(n, T){
+  const g = el('g', {class: 'node', transform: `translate(${n.x},${n.y})`});
+  g.__n = n;
+  const s = n.st;
+  let fg = T.text;
+  if(n.depth === 0){
+    g.append(el('rect', {width: n.w, height: n.h, rx: 11, fill: T.rootBg}));
+    fg = T.rootFg;
+  } else if(n.depth === 1){
+    g.append(el('rect', {width: n.w, height: n.h, rx: 7, fill: T.panel}));
+    g.append(el('rect', {width: n.w, height: n.h, rx: 7, fill: n.color, 'fill-opacity': .13, stroke: n.color, 'stroke-width': 1.5}));
+  } else {
+    g.append(el('rect', {width: n.w, height: n.h, fill: 'transparent'}));
+    g.append(el('line', {x1: 0, y1: n.h, x2: n.w, y2: n.h, stroke: n.color, 'stroke-width': n.depth === 2 ? 1.8 : 1.3, 'stroke-opacity': .85}));
+    if(n.kind === 'p') fg = T.muted;
+  }
+  const t = el('text', {'font-size': s.size, 'font-weight': s.weight, fill: fg,
+                        'font-style': n.kind === 'p' ? 'italic' : null, 'dominant-baseline': 'central'});
+  n.lines.forEach((line, i) => {
+    t.append(el('tspan', {x: s.px, y: s.py + i * s.lh + s.lh / 2}, line));
+  });
+  if(n.link){
+    const last = t.lastChild;
+    last.append(el('tspan', {class: 'lnk', fill: n.depth === 0 ? fg : T.accent}, ' ↗'));
+  }
+  g.append(t);
+  g.append(el('title', null, n.text + (n.link ? '\n↗ ' + n.link : '') +
+    (n.children.length && n.depth ? '\n(' + countDesc(n) + ' items — click to ' + (n.collapsed ? 'expand' : 'fold') + ')' : '')));
+  if(n.depth > 0 && n.children.length){
+    const p = outPt(n, n.dir);
+    const label = n.collapsed ? (countDesc(n) > 99 ? '99+' : String(countDesc(n))) : '−';
+    const r = label.length > 2 ? 10 : 8;
+    const tg = el('g', {class: 'tog' + (n.collapsed ? ' on' : ''),
+                        transform: `translate(${p.x - n.x + n.dir * (r + 1)},${p.y - n.y})`});
+    tg.append(el('circle', {r, fill: n.collapsed ? n.color : T.canvas, stroke: n.color, 'stroke-width': 1.5}));
+    tg.append(el('text', {'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': n.collapsed ? 9.5 : 12,
+                          'font-weight': 700, fill: n.collapsed ? '#fff' : n.color}, label));
+    g.append(tg);
+  }
+  return g;
+}
+
+/* ---------------- view ---------------- */
+function applyView(){
+  const v = S.view;
+  vp.setAttribute('transform', `translate(${v.x},${v.y}) scale(${v.k})`);
+  updateStatus();
+}
+function updateStatus(){
+  const live = S.cur && S.cur.handle ? ' · <span class="live">● live</span>' : '';
+  $('#status').innerHTML = `${Math.round(S.view.k * 100)}% · ${S.nodeCount} nodes${live}`;
+}
+function bounds(){
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  eachVisible(S.doc, n => {
+    x0 = Math.min(x0, n.x - 20); y0 = Math.min(y0, n.y);
+    x1 = Math.max(x1, n.x + n.w + 20); y1 = Math.max(y1, n.y + n.h);
+  });
+  return {x0, y0, x1, y1};
+}
+function fit(){
+  if(!S.doc) return;
+  const b = bounds(), r = svg.getBoundingClientRect();
+  const top = 56, pad = 30;
+  const k = Math.max(0.1, Math.min((r.width - pad * 2) / (b.x1 - b.x0), (r.height - top - pad * 2) / (b.y1 - b.y0), 1.3));
+  S.view = {k, x: r.width / 2 - (b.x0 + b.x1) / 2 * k, y: top + (r.height - top) / 2 - (b.y0 + b.y1) / 2 * k};
+  applyView();
+}
+function zoomAt(f, mx, my){
+  const r = svg.getBoundingClientRect();
+  if(mx == null){ mx = r.width / 2; my = r.height / 2; }
+  const v = S.view, k2 = Math.min(4, Math.max(0.08, v.k * f));
+  v.x = mx - (mx - v.x) * k2 / v.k;
+  v.y = my - (my - v.y) * k2 / v.k;
+  v.k = k2;
+  applyView();
+}
+function keepPosition(n, fn){
+  const bx = n.x * S.view.k + S.view.x, by = n.y * S.view.k + S.view.y;
+  fn();
+  S.view.x += bx - (n.x * S.view.k + S.view.x);
+  S.view.y += by - (n.y * S.view.k + S.view.y);
+  applyView();
+}
+function toggle(n, deep){
+  const c = coll();
+  keepPosition(n, () => {
+    if(deep){
+      c.delete(n.key);
+      eachAll(n, d => c.delete(d.key));
+    } else if(c.has(n.key)) c.delete(n.key);
+    else c.add(n.key);
+    render();
+  });
+}
+function setLevel(L){
+  const c = coll();
+  c.clear();
+  if(L > 0) eachAll(S.doc, n => { if(n.depth >= L && n.children.length) c.add(n.key); });
+  render(); fit();
+}
+
+/* pointer interaction */
+let drag = null, lastBgClick = 0;
+svg.addEventListener('pointerdown', e => {
+  if(e.button !== 0 && e.button !== 1) return;
+  drag = {x: e.clientX, y: e.clientY, vx: S.view.x, vy: S.view.y, moved: false, target: e.target};
+  svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove', e => {
+  if(!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if(!drag.moved && Math.hypot(dx, dy) > 4){ drag.moved = true; svg.classList.add('grabbing'); }
+  if(drag.moved){ S.view.x = drag.vx + dx; S.view.y = drag.vy + dy; applyView(); }
+});
+svg.addEventListener('pointerup', e => {
+  if(!drag) return;
+  const d = drag; drag = null;
+  svg.classList.remove('grabbing');
+  if(d.moved || e.button !== 0) return;
+  const g = d.target.closest && d.target.closest('.node');
+  if(!g){
+    const now = Date.now();
+    if(now - lastBgClick < 350) fit();
+    lastBgClick = now; return;
+  }
+  const n = g.__n;
+  if(n.link && (d.target.closest('.lnk') || e.ctrlKey || e.metaKey)) return openLink(n);
+  if(n.depth > 0 && n.children.length) toggle(n, e.shiftKey);
+});
+svg.addEventListener('pointercancel', () => { drag = null; svg.classList.remove('grabbing'); });
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = svg.getBoundingClientRect();
+  const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+  zoomAt(Math.exp(-d * 0.0015), e.clientX - r.left, e.clientY - r.top);
+}, {passive: false});
+
+/* ---------------- files ---------------- */
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+function loadText(txt, title, refit){
+  S.src = txt; S.title = title;
+  S.doc = parseMarkdown(txt, title);
+  render();
+  if(refit) fit();
+}
+async function openEntry(f){
+  try{
+    const file = await f.getFile();
+    const txt = await file.text();
+    S.cur = f; S.lastMod = file.lastModified;
+    if(S.rootName) localStorage.setItem('mm.last:' + S.rootName, f.path);
+    $('#title').textContent = f.path;
+    $('#title').title = f.path;
+    document.title = f.name + ' — Markdown Mindmap';
+    loadText(txt, f.name.replace(MD_RE, ''), true);
+    renderTree();
+  }catch(e){ toast('Cannot read ' + f.path + ': ' + e.message); }
+}
+function openSingle(entry){
+  if(!S.files.includes(entry) && !S.dirHandle && !S.files.some(f => f.path === entry.path)){
+    S.files = [entry]; S.rootName = ''; renderTree();
+  }
+  openEntry(entry);
+}
+async function walk(dir, prefix, out, depth){
+  for await (const [name, h] of dir.entries()){
+    if(name.startsWith('.') || name === 'node_modules') continue;
+    if(h.kind === 'directory'){ if(depth < 10) await walk(h, prefix + name + '/', out, depth + 1); }
+    else if(MD_RE.test(name)) out.push({name, path: prefix + name, handle: h, getFile: () => h.getFile()});
+  }
+}
+async function loadDirHandle(h, save){
+  S.dirHandle = h;
+  $('#foot').textContent = 'Scanning ' + h.name + '…';
+  const out = [];
+  try{ await walk(h, '', out, 0); }catch(e){ toast('Scan failed: ' + e.message); }
+  setFiles(out, h.name);
+  $('#btnRescan').hidden = false;
+  $('#btnReopen').hidden = true;
+  if(save) idbSet('dir', h).catch(() => {});
+  const last = localStorage.getItem('mm.last:' + h.name);
+  const pick = out.find(f => f.path === last) || (S.cur && out.find(f => f.path === S.cur.path)) ||
+               out.find(f => /^(readme|index)\.md$/i.test(f.path)) || out[0];
+  if(pick) openEntry(pick);
+}
+function setFiles(files, rootName){
+  const coll = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+  files.sort((a, b) => coll.compare(a.path, b.path));
+  S.files = files; S.rootName = rootName;
+  renderTree();
+}
+function buildTree(files){
+  const root = {dirs: new Map(), files: [], path: ''};
+  for(const f of files){
+    const parts = f.path.split('/');
+    let d = root;
+    for(const p of parts.slice(0, -1)){
+      if(!d.dirs.has(p)) d.dirs.set(p, {dirs: new Map(), files: [], path: (d.path ? d.path + '/' : '') + p});
+      d = d.dirs.get(p);
+    }
+    d.files.push(f);
+  }
+  return root;
+}
+function rowEl(icon, name, depth, sub){
+  const r = document.createElement('div');
+  r.className = 'item';
+  r.style.paddingLeft = (8 + depth * 14) + 'px';
+  r.innerHTML = '<span class="ic"></span><span class="nm"></span>' + (sub ? '<span class="sub"></span>' : '');
+  r.children[0].textContent = icon; r.children[1].textContent = name;
+  if(sub) r.children[2].textContent = sub;
+  r.title = name;
+  return r;
+}
+function fileRow(f, depth, sub){
+  const r = rowEl('📄', f.name, depth, sub);
+  if(S.cur && S.cur.path === f.path) r.classList.add('active');
+  r.title = f.path;
+  r.onclick = () => openEntry(f);
+  return r;
+}
+function renderTree(){
+  const tree = $('#tree'), q = $('#search').value.trim().toLowerCase();
+  tree.textContent = '';
+  $('#foot').textContent = S.files.length ? (S.rootName ? S.rootName + ' · ' : '') + S.files.length + ' markdown file' + (S.files.length > 1 ? 's' : '') : '';
+  if(!S.files.length){
+    tree.innerHTML = '<div class="empty">' + (S.rootName ? 'No Markdown files found in this folder.' :
+      'Open a folder to browse its Markdown files.<br>Or drop a .md file / folder anywhere.') + '</div>';
+    return;
+  }
+  if(q){
+    const hits = S.files.filter(f => f.path.toLowerCase().includes(q));
+    if(!hits.length) tree.innerHTML = '<div class="empty">No matches.</div>';
+    hits.forEach(f => tree.append(fileRow(f, 0, f.path.split('/').slice(0, -1).join('/'))));
+    return;
+  }
+  const draw = (d, depth) => {
+    const cmp = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+    [...d.dirs.entries()].sort((a, b) => cmp.compare(a[0], b[0])).forEach(([name, sd]) => {
+      const closed = S.closedDirs.has(sd.path);
+      const r = rowEl(closed ? '▸' : '▾', '📁 ' + name, depth);
+      r.onclick = () => { closed ? S.closedDirs.delete(sd.path) : S.closedDirs.add(sd.path); renderTree(); };
+      tree.append(r);
+      if(!closed) draw(sd, depth + 1);
+    });
+    d.files.forEach(f => tree.append(fileRow(f, depth)));
+  };
+  draw(buildTree(S.files), 0);
+  const act = tree.querySelector('.active');
+  if(act) act.scrollIntoView({block: 'nearest'});
+}
+function openLink(n){
+  const u = n.link;
+  if(/^[a-z][a-z0-9+.-]*:/i.test(u)){ window.open(u, '_blank', 'noopener'); return; }
+  let clean = u.split('#')[0];
+  try{ clean = decodeURIComponent(clean); }catch{}
+  if(!clean) return;
+  const base = S.cur ? S.cur.path.split('/').slice(0, -1) : [];
+  const parts = clean.startsWith('/') ? clean.slice(1).split('/') : base.concat(clean.split('/'));
+  const st = [];
+  for(const p of parts){ if(p === '..') st.pop(); else if(p && p !== '.') st.push(p); }
+  const target = st.join('/').toLowerCase(), baseName = (st[st.length - 1] || '').toLowerCase();
+  const f = S.files.find(f => f.path.toLowerCase() === target) ||
+            S.files.find(f => f.path.toLowerCase() === target + '.md') ||
+            S.files.find(f => f.name.toLowerCase() === baseName) ||
+            S.files.find(f => f.name.toLowerCase() === baseName + '.md');
+  if(f) openEntry(f); else toast('Not found in this folder: ' + u);
+}
+
+/* IndexedDB: remember the last folder */
+function idb(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('md-mindmap', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbGet(k){
+  const db = await idb();
+  return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+}
+async function idbSet(k, v){
+  const db = await idb();
+  return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); });
+}
+
+/* live reload */
+setInterval(async () => {
+  if(document.hidden || !S.cur || !S.cur.handle || drag) return;
+  try{
+    const f = await S.cur.handle.getFile();
+    if(f.lastModified !== S.lastMod){
+      S.lastMod = f.lastModified;
+      const t = await f.text();
+      if(t !== S.src){ loadText(t, S.title, false); toast('Reloaded ' + S.cur.name); }
+    }
+  }catch{}
+}, 1000);
+
+/* ---------------- UI wiring ---------------- */
+$('#btnDir').onclick = async () => {
+  if(window.showDirectoryPicker){
+    try{ await loadDirHandle(await showDirectoryPicker({id: 'mdmindmap', mode: 'read'}), true); }
+    catch(e){ if(e.name !== 'AbortError') toast(e.message); }
+  } else $('#inDir').click();
+};
+$('#btnFile').onclick = async () => {
+  if(window.showOpenFilePicker){
+    try{
+      const [h] = await showOpenFilePicker({id: 'mdmindmap', types: [{description: 'Markdown', accept: {'text/markdown': ['.md', '.markdown', '.mdown', '.mkd']}}]});
+      openSingle({name: h.name, path: h.name, handle: h, getFile: () => h.getFile()});
+    }catch(e){ if(e.name !== 'AbortError') toast(e.message); }
+  } else $('#inFile').click();
+};
+$('#btnRescan').onclick = () => S.dirHandle && loadDirHandle(S.dirHandle, false);
+$('#inDir').onchange = e => {
+  const all = [...e.target.files];
+  if(!all.length) return;
+  const rootName = (all[0].webkitRelativePath || '').split('/')[0];
+  const files = all.filter(f => MD_RE.test(f.name) && !f.webkitRelativePath.split('/').some(p => p.startsWith('.') || p === 'node_modules'))
+    .map(f => ({name: f.name, path: f.webkitRelativePath.split('/').slice(1).join('/'), getFile: async () => f}));
+  S.dirHandle = null; $('#btnRescan').hidden = true;
+  setFiles(files, rootName);
+  const last = localStorage.getItem('mm.last:' + rootName);
+  const pick = files.find(f => f.path === last) || files[0];
+  if(pick) openEntry(pick);
+  e.target.value = '';
+};
+$('#inFile').onchange = e => {
+  const f = e.target.files[0];
+  if(f) openSingle({name: f.name, path: f.name, getFile: async () => f});
+  e.target.value = '';
+};
+$('#search').oninput = renderTree;
+$('#btnSide').onclick = () => $('#app').classList.toggle('noside');
+$('#btnFit').onclick = fit;
+$('#btnZoomIn').onclick = () => zoomAt(1.25);
+$('#btnZoomOut').onclick = () => zoomAt(0.8);
+document.querySelectorAll('[data-level]').forEach(b => b.onclick = () => setLevel(+b.dataset.level));
+$('#selLayout').value = S.layout;
+$('#selLayout').onchange = e => { S.layout = e.target.value; localStorage.setItem('mm.layout', S.layout); render(); fit(); };
+const paraBtn = $('#btnPara');
+paraBtn.classList.toggle('on', S.paras);
+paraBtn.onclick = () => {
+  S.paras = !S.paras; localStorage.setItem('mm.paras', S.paras ? '1' : '0');
+  paraBtn.classList.toggle('on', S.paras);
+  loadText(S.src, S.title, false);
+};
+
+function download(blob, name){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function buildExport(){
+  const b = bounds(), pad = 30, T = theme();
+  const w = Math.ceil(b.x1 - b.x0 + pad * 2), h = Math.ceil(b.y1 - b.y0 + pad * 2);
+  const out = el('svg', {xmlns: NS, width: w, height: h, viewBox: `${b.x0 - pad} ${b.y0 - pad} ${w} ${h}`});
+  out.append(el('rect', {x: b.x0 - pad, y: b.y0 - pad, width: w, height: h, fill: T.canvas}));
+  const clone = vp.cloneNode(true);
+  clone.removeAttribute('transform'); clone.removeAttribute('id');
+  clone.querySelectorAll('.tog:not(.on)').forEach(e => e.remove());
+  out.append(clone);
+  return {str: '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(out), w, h};
+}
+const baseName = () => (S.cur ? S.cur.name.replace(MD_RE, '') : 'mindmap');
+$('#btnSvg').onclick = () => { if(S.doc) download(new Blob([buildExport().str], {type: 'image/svg+xml'}), baseName() + '.svg'); };
+$('#btnPng').onclick = () => {
+  if(!S.doc) return;
+  const {str, w, h} = buildExport();
+  const scale = Math.min(2, 16000 / Math.max(w, h));
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+    const ctx = c.getContext('2d'); ctx.scale(scale, scale); ctx.drawImage(img, 0, 0, w, h);
+    c.toBlob(bl => bl ? download(bl, baseName() + '.png') : toast('PNG export failed (map too large)'), 'image/png');
+  };
+  img.onerror = () => toast('PNG export failed');
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(str);
+};
+
+/* drag & drop */
+const drop = $('#drop');
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; drop.classList.add('show'); });
+window.addEventListener('dragleave', e => { if(--dragDepth <= 0){ dragDepth = 0; drop.classList.remove('show'); } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', async e => {
+  e.preventDefault(); dragDepth = 0; drop.classList.remove('show');
+  const item = e.dataTransfer.items && e.dataTransfer.items[0];
+  const file = e.dataTransfer.files[0];
+  const hp = item && item.getAsFileSystemHandle ? item.getAsFileSystemHandle() : null;
+  if(hp){
+    try{
+      const h = await hp;
+      if(h && h.kind === 'directory'){ await loadDirHandle(h, true); return; }
+      if(h && h.kind === 'file'){
+        openSingle({name: h.name, path: h.name, handle: h, getFile: () => h.getFile()});
+        return;
+      }
+    }catch{}
+  }
+  if(file) openSingle({name: file.name, path: file.name, getFile: async () => file});
+});
+
+/* keyboard */
+document.addEventListener('keydown', e => {
+  if(e.target.matches('input,select,textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if(k === 'f' || k === 'F') fit();
+  else if(k === 'b' || k === 'B') $('#app').classList.toggle('noside');
+  else if(k === '+' || k === '=') zoomAt(1.25);
+  else if(k === '-' || k === '_') zoomAt(0.8);
+  else if(/^[0-3]$/.test(k) && S.doc) setLevel(+k);
+  else return;
+  e.preventDefault();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => render());
+let resizeT;
+window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(updateStatus, 100); });
+
+/* start */
+loadText(WELCOME, 'Markdown Mindmap', true);
+(async () => {
+  try{
+    const h = await idbGet('dir');
+    if(!h || !h.queryPermission) return;
+    if(await h.queryPermission({mode: 'read'}) === 'granted'){ loadDirHandle(h, false); return; }
+    const b = $('#btnReopen');
+    b.textContent = '↺ Reopen “' + h.name + '”';
+    b.hidden = false;
+    b.onclick = async () => {
+      try{ if(await h.requestPermission({mode: 'read'}) === 'granted') loadDirHandle(h, false); }
+      catch(e){ toast(e.message); }
+    };
+  }catch{}
+})();
+</script>
+</body>
+</html>
