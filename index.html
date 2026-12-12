@@ -532,19 +532,54 @@ function setLevel(L){
 }
 
 /* pointer interaction */
-let drag = null, lastBgClick = 0;
+let drag = null, lastBgClick = 0, pinch = null;
+const pts = new Map();
+function pinchState(){
+  const r = svg.getBoundingClientRect();
+  const [a, b] = [...pts.values()];
+  return {d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top};
+}
+function startDrag(p, target, moved){
+  drag = {x: p.x, y: p.y, vx: S.view.x, vy: S.view.y, moved, target};
+}
 svg.addEventListener('pointerdown', e => {
   if(e.button !== 0 && e.button !== 1) return;
-  drag = {x: e.clientX, y: e.clientY, vx: S.view.x, vy: S.view.y, moved: false, target: e.target};
+  pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
   svg.setPointerCapture(e.pointerId);
+  if(pts.size === 2){            // second finger: switch from pan to pinch
+    drag = null; svg.classList.remove('grabbing');
+    pinch = pinchState();
+    return;
+  }
+  if(pts.size > 2) return;
+  startDrag({x: e.clientX, y: e.clientY}, e.target, false);
 });
 svg.addEventListener('pointermove', e => {
+  if(pts.has(e.pointerId)) pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if(pinch && pts.size >= 2){
+    const p = pinchState();
+    S.view.x += p.mx - pinch.mx; S.view.y += p.my - pinch.my;
+    zoomAt(p.d / pinch.d, p.mx, p.my);
+    pinch = p;
+    return;
+  }
   if(!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if(!drag.moved && Math.hypot(dx, dy) > 4){ drag.moved = true; svg.classList.add('grabbing'); }
   if(drag.moved){ S.view.x = drag.vx + dx; S.view.y = drag.vy + dy; applyView(); }
 });
+function endPointer(e){
+  pts.delete(e.pointerId);
+  if(!pinch) return false;
+  if(pts.size < 2){             // pinch over: keep panning with the remaining finger, never treat it as a tap
+    pinch = null;
+    const rest = [...pts.values()][0];
+    if(rest) startDrag(rest, null, true); else drag = null;
+  }
+  return true;
+}
 svg.addEventListener('pointerup', e => {
+  if(endPointer(e)) return;
   if(!drag) return;
   const d = drag; drag = null;
   svg.classList.remove('grabbing');
@@ -559,7 +594,7 @@ svg.addEventListener('pointerup', e => {
   if(n.link && (d.target.closest('.lnk') || e.ctrlKey || e.metaKey)) return openLink(n);
   if(n.depth > 0 && n.children.length) toggle(n, e.shiftKey);
 });
-svg.addEventListener('pointercancel', () => { drag = null; svg.classList.remove('grabbing'); });
+svg.addEventListener('pointercancel', e => { pts.delete(e.pointerId); pinch = null; drag = null; svg.classList.remove('grabbing'); });
 svg.addEventListener('wheel', e => {
   e.preventDefault();
   const r = svg.getBoundingClientRect();
@@ -768,6 +803,7 @@ $('#inFile').onchange = e => {
 };
 $('#search').oninput = renderTree;
 $('#btnSide').onclick = () => $('#app').classList.toggle('noside');
+if(matchMedia('(max-width: 700px)').matches) $('#app').classList.add('noside');  // phones: give the map the whole screen
 $('#btnFit').onclick = fit;
 $('#btnZoomIn').onclick = () => zoomAt(1.25);
 $('#btnZoomOut').onclick = () => zoomAt(0.8);
