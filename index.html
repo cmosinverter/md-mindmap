@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Markdown Mindmap</title>
 <style>
 :root{
@@ -63,6 +63,12 @@ main{position:relative;overflow:hidden;min-width:0}
 .node .tog{opacity:0;transition:opacity .15s}
 .node:hover .tog,.node .tog.on{opacity:1}
 .lnk{cursor:alias}
+@media (max-width:700px){
+  /* phones: toolbar is its own bar on top, the map gets the area below it */
+  main{display:flex;flex-direction:column}
+  .toolbar{position:static;flex:none;padding:8px;background:var(--panel);border-bottom:1px solid var(--border);pointer-events:auto;touch-action:none}
+  #svg{flex:1;min-height:0;height:auto}
+}
 </style>
 </head>
 <body>
@@ -492,7 +498,7 @@ function bounds(){
 function fit(){
   if(!S.doc) return;
   const b = bounds(), r = svg.getBoundingClientRect();
-  const top = 56, pad = 30;
+  const top = getComputedStyle($('.toolbar')).position === 'absolute' ? 56 : 0, pad = 30;
   const k = Math.max(0.1, Math.min((r.width - pad * 2) / (b.x1 - b.x0), (r.height - top - pad * 2) / (b.y1 - b.y0), 1.3));
   S.view = {k, x: r.width / 2 - (b.x0 + b.x1) / 2 * k, y: top + (r.height - top) / 2 - (b.y0 + b.y1) / 2 * k};
   applyView();
@@ -803,6 +809,9 @@ $('#inFile').onchange = e => {
 };
 $('#search').oninput = renderTree;
 $('#btnSide').onclick = () => $('#app').classList.toggle('noside');
+// never zoom the page itself, only the map (iOS ignores user-scalable=no)
+['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), {passive: false}));
+document.addEventListener('touchmove', e => { if(e.touches.length > 1 && !svg.contains(e.target)) e.preventDefault(); }, {passive: false});
 if(matchMedia('(max-width: 700px)').matches) $('#app').classList.add('noside');  // phones: give the map the whole screen
 $('#btnFit').onclick = fit;
 $('#btnZoomIn').onclick = () => zoomAt(1.25);
